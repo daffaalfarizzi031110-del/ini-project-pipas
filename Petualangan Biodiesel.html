@@ -1,0 +1,402 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Petualangan Biodiesel</title>
+<style>
+[hidden]{display:none!important}
+/* tata letak: layar piksel di atas, dialog & tombol di bawah. Sengaja satu tema. */
+:root{color-scheme:dark;--bg:#14202b;--panel:#203243;--line:#0a1117;--ink:#f2ead3;--dim:#a9bccb;--gold:#f4b83b;--leaf:#6fbf5a;--red:#e4604e}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 'Pixelify Sans',monospace}
+#app{max-width:760px;margin:auto;padding-block:8px;padding-left:16px;padding-right:16px}
+h1,h2,h3{margin:.2em 0;color:var(--gold);line-height:1.2}
+button{font:inherit;background:var(--panel);color:var(--ink);border:3px solid var(--line);box-shadow:inset 0 -3px #0005;padding:7px 11px;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+button.on,button.go{background:var(--gold);color:#201500}
+button:focus-visible,input:focus-visible{outline:3px solid var(--leaf)}
+button:disabled{opacity:.45}
+canvas{image-rendering:pixelated;max-width:100%;display:block}
+#view{width:100%;border:4px solid var(--line);background:#000}
+.box{background:var(--panel);border:4px solid var(--line);padding:10px;margin-top:8px}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.dim{color:var(--dim)}
+#pad{display:grid;grid-template-columns:repeat(3,52px);gap:4px}
+#pad button{height:44px}
+#ctl{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px}
+#modal{position:fixed;inset:0;background:#000b;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:calc(12px + env(safe-area-inset-top,0px)) 12px 24px;z-index:5}
+#modal>div{width:100%;max-width:560px;margin:0}
+.bar{height:18px;background:var(--line);position:relative;margin:6px 0}
+.bar i{position:absolute;top:0;bottom:0;left:0;background:var(--gold)}
+.bar b{position:absolute;top:0;bottom:0;background:#6fbf5a88}
+#mini{margin:auto;width:240px}
+input[type=range]{width:100%}
+input[type=text]{font:inherit;padding:6px;width:200px;max-width:100%}
+table{width:100%;border-collapse:collapse}td{border-bottom:2px solid var(--line);padding:4px;vertical-align:top}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600&display=swap">
+<div id="app">
+<h2>Petualangan Biodiesel</h2>
+<div id="creator" class="box">
+<h3>Buat karaktermu</h3>
+<div class="row"><canvas id="prev" width="16" height="22" style="width:128px;height:176px;background:#6a8fa8"></canvas>
+<div><label>Nama<br><input type="text" id="nama" maxlength="12" value="Raka"></label></div></div>
+<div id="opts"></div>
+<div class="row"><button class="go" id="start">Mulai petualangan</button><button id="cont" hidden>Lanjutkan permainan tersimpan</button></div>
+</div>
+<div id="game" hidden>
+<div class="row"><b id="place"></b><span style="flex:1"></span><button id="bJ">Buku Catatan</button><button id="bI">Tas</button><button id="bR">Ulang dari awal</button></div>
+<canvas id="view" width="320" height="192"></canvas>
+<div class="box"><b style="color:var(--gold)">Misi: </b><span id="mis"></span></div>
+<div id="hint" class="dim"></div>
+<div id="ctl"><div id="pad"><span></span><button data-k="u">▲</button><span></span><button data-k="l">◀</button><button data-k="d">▼</button><button data-k="r">▶</button></div>
+<button class="go" id="act" style="height:80px;min-width:120px">Periksa (E)</button></div>
+<p class="dim">Gerak: tombol panah / WASD. Berinteraksi: E atau spasi. Tanda seru kuning menunjukkan tujuan misi.</p>
+</div>
+</div>
+<div id="modal" hidden><div class="box" id="mc"></div></div>
+<script>
+const $=s=>document.querySelector(s);
+const OPT={kulit:['Warna kulit',['#f6cfa8','#d9a066','#a9744f','#6e472f']],gaya:['Model rambut',['Pendek','Panjang','Kuncir','Jilbab','Jambul']],rambut:['Warna rambut / jilbab',['#2b1b12','#7a4a21','#c9973f','#2f6f8f','#b8456b','#eeeeee']],baju:['Baju',['#d8503f','#3f78d8','#3f9e5a','#8a52b8','#e89a2c','#333a44']],celana:['Celana / rok',['#2d3a55','#5a4632','#3d5c47','#222222']],sepatu:['Sepatu',['#222222','#8b5a2b','#d8d8d8']],aks:['Aksesori',['Tidak ada','Kacamata','Topi','Ransel']]};
+let S;
+const fresh=()=>({c:{kulit:1,gaya:0,rambut:0,baju:1,celana:0,sepatu:0,aks:0},nama:'Raka',m:0,room:'hub',x:9,y:7,inv:[],apd:false,haz:[],kartu:[],jel:[],q:{},p:{},tes:{},app:[]});
+S=fresh();
+const save=()=>{try{localStorage.setItem('biodiesel1',JSON.stringify(S))}catch(e){}};
+const load=()=>{try{return JSON.parse(localStorage.getItem('biodiesel1'))}catch(e){return null}};
+
+/* ---------- gambar karakter ---------- */
+function R(g,c,x,y,w,h){g.fillStyle=c;g.fillRect(x,y,w,h)}
+function person(g,x,y,c,apd,step){
+ const sk=OPT.kulit[1][c.kulit],hr=OPT.rambut[1][c.rambut],sh=apd?'#f4f4f4':OPT.baju[1][c.baju],pn=OPT.celana[1][c.celana],sp=OPT.sepatu[1][c.sepatu],o='#14100c';
+ R(g,'#0004',x+3,y+20,10,2);
+ if(c.aks==3)R(g,'#7b5536',x+1,y+10,14,7);
+ R(g,pn,x+5,y+15,2,4+(step==1?-1:0));R(g,pn,x+9,y+15,2,4+(step==2?-1:0));
+ R(g,sp,x+4,y+19-(step==1),3,2);R(g,sp,x+9,y+19-(step==2),3,2);
+ R(g,sh,x+4,y+10,8,6);R(g,sh,x+2,y+10,2,4);R(g,sh,x+12,y+10,2,4);
+ R(g,apd?'#6a5acd':sk,x+2,y+14,2,2);R(g,apd?'#6a5acd':sk,x+12,y+14,2,2);
+ if(apd)R(g,'#bbb',x+8,y+10,1,6);
+ R(g,sk,x+4,y+3,8,7);R(g,o,x+6,y+6,1,2);R(g,o,x+9,y+6,1,2);R(g,'#a5503f',x+7,y+9,2,1);
+ if(c.gaya==3){R(g,hr,x+3,y+1,10,3);R(g,hr,x+3,y+3,2,9);R(g,hr,x+11,y+3,2,9);R(g,hr,x+4,y+10,8,2)}
+ else{R(g,hr,x+4,y+1,8,3);R(g,hr,x+3,y+3,2,3);R(g,hr,x+11,y+3,2,3);
+  if(c.gaya==1){R(g,hr,x+3,y+5,2,7);R(g,hr,x+11,y+5,2,7)}
+  if(c.gaya==2)R(g,hr,x+13,y+3,2,7);
+  if(c.gaya==4)R(g,hr,x+6,y-1,5,3)}
+ if(c.aks==2){R(g,'#e4604e',x+4,y,8,3);R(g,'#e4604e',x+10,y+3,4,1)}
+ if(apd||c.aks==1){g.fillStyle=apd?'#5fd6e8':'#222';g.fillRect(x+5,y+5,3,1);g.fillRect(x+8,y+5,3,1);g.fillRect(x+5,y+8,2,1);g.fillRect(x+9,y+8,2,1)}
+}
+function drawPrev(){const g=$('#prev').getContext('2d');g.clearRect(0,0,16,22);person(g,0,1,S.c,false,0)}
+function creator(){
+ $('#opts').innerHTML='';
+ for(const k in OPT){const[l,v]=OPT[k],d=document.createElement('div');d.className='row';d.innerHTML=`<span style="min-width:150px">${l}</span>`;
+  v.forEach((val,i)=>{const b=document.createElement('button');if(val[0]=='#'){b.style.background=val;b.style.width='34px';b.style.height='30px';b.setAttribute('aria-label',l+' '+(i+1));if(S.c[k]==i)b.style.borderColor='#fff'}else{b.textContent=val;if(S.c[k]==i)b.className='on'}
+   b.onclick=()=>{S.c[k]=i;creator()};d.append(b)});$('#opts').append(d)}
+ drawPrev();
+}
+
+/* ---------- dialog ---------- */
+let timers=[],open=false;
+function clearT(){timers.forEach(clearInterval);timers=[]}
+const every=(ms,f)=>{const t=setInterval(f,ms);timers.push(t);return t};
+function show(title,html,btns){clearT();open=true;held={};
+ $('#mc').innerHTML=`<h3>${title}</h3><div>${html}</div><div class="row" id="mb"></div>`;
+ (btns||[['Tutup',close]]).forEach(([t,f,go])=>{const b=document.createElement('button');b.textContent=t;if(go)b.className='go';b.onclick=f;$('#mb').append(b)});
+ $('#modal').hidden=false;$('#modal').scrollTop=0}
+function close(){clearT();open=false;$('#modal').hidden=true;hud();save()}
+const say=(t,h,after)=>show(t,h,[['Lanjut',()=>{close();after&&after()},1]]);
+const msg=h=>{const e=$('#fb');if(e)e.innerHTML=h};
+function hold(el,fn){let t;const s=e=>{e.preventDefault();clearInterval(t);fn();t=every(100,fn)},x=()=>clearInterval(t);el.onpointerdown=s;el.onpointerup=el.onpointerleave=el.onpointercancel=x;
+ el.onkeydown=e=>{if(e.key==' '||e.key=='Enter'){e.preventDefault();fn()}}}
+
+/* ---------- data benda ---------- */
+const ITEMS={
+ minyak:['Minyak jelantah','Bahan baku utama. Berisi trigliserida yang diubah menjadi biodiesel.'],
+ metanol:['Metanol','Alkohol pereaksi dalam transesterifikasi. Beracun dan sangat mudah terbakar.'],
+ koh:['KOH (kalium hidroksida)','Katalis basa yang mempercepat reaksi. Korosif dan menyerap air dari udara.'],
+ timbangan:['Neraca digital','Menimbang KOH dengan teliti.'],
+ gelas:['Gelas ukur','Mengukur volume metanol dan minyak.'],
+ reaktor:['Pengaduk magnetik berpemanas','Memanaskan dan mengaduk campuran reaksi secara merata.'],
+ termo:['Termometer','Menjaga suhu reaksi sekitar 60 °C, di bawah titik didih metanol (±65 °C).'],
+ corong:['Corong pisah','Memisahkan biodiesel (lapisan atas) dari gliserol (lapisan bawah).'],
+ saring:['Kertas saring dan corong','Menyaring kotoran dari minyak dan biodiesel.']};
+const SALAH={bensin:['Bensin','Bensin bukan bahan pembuatan biodiesel dan sangat mudah menyala. Biarkan di lemarinya.'],botol:['Botol minum bekas','Wadah makanan atau minuman TIDAK BOLEH dipakai untuk bahan kimia. Orang bisa salah minum.'],asam:['Aki bekas','Tidak diperlukan. Cairannya asam kuat dan termasuk limbah berbahaya.']};
+const KARTU={k1:'Biodiesel disebut juga FAME (Fatty Acid Methyl Ester), yaitu ester metil asam lemak.',k2:'Persamaan reaksi: 1 trigliserida + 3 metanol ⇌ 3 biodiesel + 1 gliserol. Reaksinya bolak-balik, sehingga metanol dibuat berlebih.',k3:'Minyak yang mengandung banyak air atau asam lemak bebas dapat membentuk sabun bila diberi KOH.',k4:'Sejak 1 Juli 2026 Indonesia menerapkan B50: campuran 50% biodiesel sawit dan 50% solar.',k5:'Gliserol adalah hasil samping yang dapat dimurnikan untuk sabun dan kosmetik. Gliserol mentah masih mengandung metanol dan KOH.',k6:'Biodiesel lebih mudah terurai di alam dan hampir tidak mengandung belerang. Namun asal bahan bakunya perlu dikelola agar tidak merusak hutan.'};
+
+/* ---------- peta ---------- */
+const O=(t,x,y,w,h,n,id)=>({t,x,y,w,h,n,id});
+const ROOMS={
+hub:{n:'Halaman Pusat Energi Hijau',f:['#5f9e4b','#69a954'],o:[
+ O('guru',9,4,1,1,'Bu Sari'),O('door',2,0,2,2,'Gudang & Ruang K3','gudang'),O('door',9,0,2,2,'Laboratorium','lab'),O('door',16,0,2,2,'Pabrik Biodiesel','pabrik'),O('door',18,5,2,2,'Kampung Energi','desa'),
+ O('tree',1,8,2,2,'Pohon'),O('tree',15,8,2,2,'Pohon'),O('pond',5,8,3,2,'Kolam'),O('card',17,10,1,1,'Kartu ilmu','k1'),O('card',1,3,1,1,'Kartu ilmu','k6')]},
+gudang:{n:'Gudang & Ruang K3',f:['#8d7356','#977d60'],o:[
+ O('door',9,10,2,2,'Keluar','hub'),O('locker',1,1,2,2,'Loker APD'),O('shelf',5,1,1,1,'Jeriken jelantah','minyak'),O('shelf',7,1,1,1,'Botol metanol','metanol'),O('shelf',9,1,1,1,'Wadah KOH','koh'),O('shelf',11,1,1,1,'Neraca','timbangan'),O('shelf',13,1,1,1,'Gelas ukur','gelas'),
+ O('shelf',5,5,1,1,'Pengaduk berpemanas','reaktor'),O('shelf',7,5,1,1,'Termometer','termo'),O('shelf',9,5,1,1,'Corong pisah','corong'),O('shelf',11,5,1,1,'Kertas saring','saring'),O('shelf',13,5,1,1,'Botol minum','botol'),O('shelf',16,1,1,1,'Jeriken bensin','bensin'),O('shelf',18,4,1,1,'Aki bekas','asam'),
+ O('haz',3,8,1,1,'Tumpahan','tumpah'),O('haz',16,8,1,1,'Kardus di pintu darurat','blok'),O('apar',18,1,1,1,'APAR'),O('card',1,10,1,1,'Kartu ilmu','k3')]},
+lab:{n:'Laboratorium',f:['#c8d3d6','#bcc8cc'],o:[
+ O('door',9,10,2,2,'Keluar','hub'),O('scale',2,2,2,1,'Meja timbang'),O('hood',6,1,3,2,'Lemari asam'),O('t_rho',12,2,2,1,'Uji massa jenis'),O('t_vis',16,2,2,1,'Uji viskositas'),O('t_asam',2,6,2,1,'Uji bilangan asam'),O('t_327',7,6,2,1,'Uji 3/27'),O('t_fp',12,6,2,1,'Uji titik nyala'),O('board',16,6,3,1,'Papan hasil uji'),
+ O('haz',18,9,1,1,'Botol tanpa label','label'),O('haz',4,9,1,1,'Api dekat metanol','api'),O('wash',1,9,1,1,'Pencuci mata'),O('card',15,9,1,1,'Kartu ilmu','k2')]},
+pabrik:{n:'Pabrik Biodiesel',f:['#6c7278','#737a80'],o:[
+ O('door',9,10,2,2,'Keluar','hub'),O('pre',1,2,2,3,'1. Tangki persiapan minyak'),O('rx',5,2,3,3,'2. Reaktor'),O('sep',10,2,2,3,'3. Corong pisah'),O('wsh',14,2,2,3,'4. Tangki pencuci'),O('dry',17,2,2,3,'5. Pengering & saringan'),O('panel',2,8,2,1,'Papan alur proses'),O('card',18,9,1,1,'Kartu ilmu','k5')]},
+desa:{n:'Kampung Energi',f:['#7fae52','#88b85a'],o:[
+ O('door',0,5,2,2,'Kembali','hub'),O('pump',4,2,2,2,'Stasiun pencampuran'),O('genset',9,2,2,2,'Genset balai desa','genset'),O('traktor',14,2,3,2,'Traktor sawah','traktor'),O('boat',14,8,3,2,'Perahu nelayan','perahu'),O('pond',11,10,9,2,'Sungai'),O('soap',4,8,2,2,'Rumah sabun'),
+ O('jel',2,10,1,1,'Jelantah warga','j1'),O('jel',8,6,1,1,'Jelantah warga','j2'),O('jel',19,1,1,1,'Jelantah warga','j3'),O('card',9,10,1,1,'Kartu ilmu','k4')]}};
+const gone=o=>(o.t=='card'&&S.kartu.includes(o.id))||(o.t=='jel'&&S.jel.includes(o.id))||(o.t=='haz'&&S.haz.includes(o.id));
+
+/* ---------- misi ---------- */
+const need=Object.keys(ITEMS),TES=['t_rho','t_vis','t_asam','t_327','t_fp'];
+const MIS=[
+ ['Temui Bu Sari di halaman.',()=>['hub','guru']],
+ ['Pakai APD yang benar di Loker APD (gudang).',()=>['gudang','locker']],
+ ['Berburu bahaya: temukan dan tangani 4 bahaya di gudang dan laboratorium.',()=>S.haz.filter(h=>h=='tumpah'||h=='blok').length<2?['gudang','haz']:['lab','haz']],
+ ['Kumpulkan 9 alat dan bahan di gudang. Teliti, ada benda pengecoh!',()=>['gudang','shelf']],
+ ['Siapkan minyak di Tangki persiapan (pabrik): saring dan keringkan.',()=>['pabrik','pre']],
+ ['Timbang KOH di meja timbang laboratorium.',()=>['lab','scale']],
+ ['Buat larutan metoksida di lemari asam, lalu bagi 80% dan 20%.',()=>['lab','hood']],
+ ['Transesterifikasi tahap I (metoksida 80%) di reaktor.',()=>['pabrik','rx']],
+ ['Pisahkan gliserol tahap I di corong pisah.',()=>['pabrik','sep']],
+ ['Transesterifikasi tahap II (metoksida 20%) di reaktor.',()=>['pabrik','rx']],
+ ['Pisahkan gliserol tahap II di corong pisah.',()=>['pabrik','sep']],
+ ['Cuci biodiesel sampai air cuciannya netral.',()=>['pabrik','wsh']],
+ ['Keringkan dan saring biodiesel.',()=>['pabrik','dry']],
+ ['Lakukan 5 uji mutu di laboratorium, lalu baca Papan hasil uji.',()=>['lab',TES.find(t=>!S.tes[t])||'board']],
+ ['Kampung Energi: kumpulkan 3 jelantah warga, campur B50, lalu isi genset, traktor, dan perahu.',()=>['desa',S.jel.length<3?'jel':!S.p.b50?'pump':S.app.length<3?['genset','traktor','boat'].find(t=>!S.app.includes(t=='boat'?'perahu':t)):'pump']],
+ ['Laporkan keberhasilanmu kepada Bu Sari.',()=>['hub','guru']],
+ ['Tamat! Jelajahi lagi dan lengkapi semua kartu ilmu.',()=>null]];
+const adv=n=>{if(S.m==n){S.m++;save()}};
+function locked(n){if(S.m<n){say('Belum waktunya','Selesaikan dulu misi saat ini: <b>'+MIS[S.m][0]+'</b>');return true}return false}
+function done(n,t,h){if(S.m==n){adv(n);say(t,h+'<p style="color:var(--leaf)">Misi selesai!</p>')}else say(t,h)}
+
+/* ---------- interaksi ---------- */
+function interact(o){
+ const id=o.id;
+ if(o.t=='door'){S.room=id;held={};if(id=='hub'){const d=ROOMS.hub.o.find(d=>d.id==o.here);S.x=d.id=='desa'?17:d.x;S.y=d.id=='desa'?5:2}else if(id=='desa'){S.x=2;S.y=6}else{S.x=9;S.y=9}hud();save();return}
+ if(o.t=='card'){S.kartu.push(id);return say('Kartu ilmu ditemukan ('+S.kartu.length+'/6)',KARTU[id])}
+ if(o.t=='tree')return say('Pohon','Tanaman menyerap CO₂ saat tumbuh. Itu sebabnya bahan bakar nabati disebut terbarukan.');
+ if(o.t=='pond')return say(o.n,'Jangan buang minyak jelantah, metanol, atau gliserol ke perairan.');
+ if(o.t=='apar')return say('APAR','Untuk kebakaran metanol gunakan APAR serbuk kimia atau CO₂. Ingat TATS: <b>Tarik</b> pin, <b>Arahkan</b> ke pangkal api, <b>Tekan</b> tuas, <b>Sapukan</b>. Bila api membesar, segera evakuasi.');
+ if(o.t=='wash')return say('Pencuci mata','Bila KOH atau metanol terkena mata, bilas dengan air mengalir minimal 15 menit lalu cari pertolongan medis. Kulit yang terkena juga dibilas dengan banyak air.');
+ if(o.t=='guru')return guru();
+ if(o.t=='locker')return locker();
+ if(o.t=='haz')return hazard(id);
+ if(o.t=='shelf')return shelf(id);
+ if(o.t=='jel'){if(locked(14))return;S.jel.push(id);return say('Jelantah terkumpul ('+S.jel.length+'/3)','Mengumpulkan jelantah mencegah pencemaran dan menyediakan bahan baku biodiesel. Minyak bekas tidak baik dipakai menggoreng berulang kali.')}
+ const f={pre,scale,hood,rx,sep,wsh,dry,t_rho,t_vis,t_asam,t_327,t_fp,board,pump,genset:vehicle,traktor:vehicle,boat:vehicle,soap,panel}[o.t];f&&f(o);
+}
+function guru(){
+ if(S.m==0)return say('Bu Sari',`Halo, ${S.nama}! Kampung kita ingin membuat bahan bakar sendiri dari minyak jelantah, namanya <b>biodiesel</b>. Kamu akan menyiapkan keselamatan kerja, mengumpulkan alat, mengolah minyak, menguji mutunya, lalu memakainya. Ingat: keselamatan nomor satu!`,()=>{adv(0);hud()});
+ if(S.m==15){adv(15);return say('Sertifikat Teknisi Biodiesel Muda',`<p>Diberikan dalam permainan kepada <b>${S.nama}</b>.</p><p>Kartu ilmu: ${S.kartu.length}/6. Kesalahan yang diperbaiki selama proses: ${S.p.salah||0}.</p><p>Di dunia nyata, praktik ini hanya boleh dilakukan di laboratorium dengan pengawasan guru atau tenaga ahli.</p>`)}
+ say('Bu Sari','Tugasmu sekarang: <b>'+MIS[Math.min(S.m,16)][0]+'</b>');
+}
+const oops=h=>{S.p.salah=(S.p.salah||0)+1;msg('<span style="color:var(--red)">'+h+'</span>')};
+function locker(){
+ if(locked(1))return;
+ const L=[['Jas laboratorium',1],['Kacamata pelindung (goggles)',1],['Sarung tangan nitril',1],['Sepatu tertutup',1],['Masker respirator uap organik',1],['Sandal jepit',0],['Kacamata hitam',0],['Sarung tangan kain',0],['Celana pendek',0]];
+ let p=new Set;
+ show('Loker APD','<p>Pilih semua alat pelindung diri yang tepat.</p><div class="row">'+L.map((a,i)=>`<button data-i="${i}">${a[0]}</button>`).join('')+'</div><p id="fb"></p>',[['Kenakan',()=>{
+  if(L.every((a,i)=>p.has(i)==!!a[1])){S.apd=true;done(1,'APD terpasang','Jas melindungi kulit, goggles melindungi mata dari percikan, sarung tangan nitril menahan bahan kimia, sepatu tertutup melindungi kaki, respirator mengurangi hirupan uap. Respirator tidak menggantikan lemari asam.')}
+  else oops('Belum tepat. Pikirkan: apakah bahan bisa menembus kain? Apakah kaki dan mata benar-benar tertutup?')},1],['Tutup',close]]);
+ $('#mc').querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;p.has(i)?p.delete(i):p.add(i);b.classList.toggle('on')});
+}
+const HZ={tumpah:['Tumpahan metanol','Lantai basah berbau alkohol.',['Beri tahu pengawas, matikan sumber api, buka ventilasi, serap dengan pasir atau bahan penyerap','Siram lalu biarkan','Lap dengan tisu dan buang ke tempat sampah biasa']],
+ blok:['Pintu darurat terhalang','Tumpukan kardus menutupi jalur evakuasi.',['Pindahkan kardus dan jaga jalur tetap kosong','Biarkan, nanti saja','Lompati bila terjadi kebakaran']],
+ label:['Botol tanpa label','Ada cairan bening yang tidak diketahui.',['Jangan dicium atau dicicipi; amankan dan laporkan, perlakukan sebagai berbahaya','Cium dari dekat untuk mengenali','Tuang ke wastafel']],
+ api:['Api di dekat metanol','Pembakar spiritus menyala di samping botol metanol terbuka.',['Padamkan api, tutup botol, jauhkan dari sumber panas','Tiup botolnya','Biarkan asal diawasi']]};
+function hazard(id){
+ if(locked(2))return;const[t,d,a]=HZ[id];
+ show('Bahaya: '+t,`<p>${d} Apa tindakanmu?</p><div class="row" id="ch"></div><p id="fb"></p>`,[['Tutup',close]]);
+ [2,0,1].forEach(i=>{const b=document.createElement('button');b.textContent=a[i];b.onclick=()=>{if(i)return oops('Itu berbahaya. Coba tindakan lain.');S.haz.push(id);if(S.haz.length==4)done(2,'Semua bahaya tertangani','Kenali bahaya sebelum bekerja. Jangan makan atau minum di laboratorium, dan buang limbah kimia ke wadah khusus.');else say('Aman','Bahaya tertangani ('+S.haz.length+'/4).')};$('#ch').append(b)});
+}
+function shelf(id){
+ if(SALAH[id])return say(SALAH[id][0],SALAH[id][1]);
+ const[n,d]=ITEMS[id];
+ if(S.inv.includes(id))return say(n,d);
+ show(n,d,[['Masukkan ke tas',()=>{if(locked(3))return;S.inv.push(id);if(S.inv.length==9)done(3,'Perlengkapan lengkap','Semua alat dan bahan siap.');else close()},1],['Tutup',close]]);
+}
+/* pemanas generik: jaga suhu di rentang sampai kemajuan penuh */
+function heatGame(title,intro,lo,hi,max,onDone,stir){
+ let T=28,heat=0,pr=0,mix=0;
+ show(title,`<p>${intro}</p><b id="tv"></b><div class="bar"><b style="left:${lo/max*100}%;width:${(hi-lo)/max*100}%"></b><i id="tb"></i></div>Kemajuan<div class="bar"><i id="pb"></i></div><div class="row"><button id="h">Pemanas: MATI</button>${stir?'<button id="s">Pengaduk: MATI</button>':''}</div><p id="fb"></p>`,[['Batal',close]]);
+ $('#h').onclick=e=>{heat^=1;e.target.textContent='Pemanas: '+(heat?'NYALA':'MATI');e.target.classList.toggle('on')};
+ if(stir)$('#s').onclick=e=>{mix^=1;e.target.textContent='Pengaduk: '+(mix?'NYALA':'MATI');e.target.classList.toggle('on')};
+ every(150,()=>{T+=heat?(max-25)/60:-(max-25)/130;T=Math.max(28,Math.min(max,T));const ok=T>=lo&&T<=hi&&(!stir||mix);if(ok)pr+=2;
+  $('#tv').textContent='Suhu: '+T.toFixed(0)+' °C (target '+lo+'–'+hi+' °C)';$('#tb').style.width=T/max*100+'%';$('#pb').style.width=Math.min(100,pr)+'%';
+  msg(T>hi?'<span style="color:var(--red)">Terlalu panas! Matikan pemanas.</span>':ok?'Bagus, pertahankan.':stir&&!mix?'Nyalakan pengaduk dan atur suhu.':'Nyalakan pemanas, lalu mati-nyalakan untuk menjaga suhu.');
+  if(pr>=100){clearT();onDone()}});
+}
+function pre(){
+ if(locked(4))return;if(S.m>4)return say('Persiapan minyak','Minyak disaring untuk membuang remah, lalu dipanaskan di atas 100 °C untuk menguapkan air. Kadar asam lemak bebas sebaiknya di bawah ±2%. Bila lebih tinggi, perlu esterifikasi asam lebih dulu.');
+ let n=0;show('Saring jelantah','<p>Ketuk untuk menuang minyak melewati saringan.</p><div class="bar"><i id="pb"></i></div>',[['Tuang',()=>{n+=20;$('#pb').style.width=n+'%';if(n>=100)heatGame('Keringkan minyak','Panaskan untuk menguapkan air. Minyak ini 1 liter, asam lemak bebasnya rendah (sudah diperiksa Bu Sari).',105,120,150,()=>done(4,'Minyak siap','Air sudah menguap. Tunggu minyak dingin sampai di bawah 60 °C sebelum dicampur metoksida.'))},1]]);
+}
+function scale(){
+ if(locked(5))return;let g=0;
+ show('Timbang KOH','<p>Untuk 1 liter minyak (±900 g), pakai katalis 1% dari massa minyak: <b>9,0 g KOH</b> (toleransi ±0,2 g). Anggap KOH murni.</p><h2 id="v">0,0 g</h2><div class="row"><button id="a">Tahan: tambah serpih</button><button id="m">Kurangi 0,1 g</button></div><p id="fb"></p>',[['Selesai menimbang',()=>{
+  if(Math.abs(g-9)<=.21)done(5,'Takaran tepat','KOH terlalu sedikit membuat reaksi tidak tuntas. KOH terlalu banyak membentuk sabun. Segera tutup wadah KOH.');else oops(g<9?'Masih kurang.':'Terlalu banyak.')},1],['Batal',close]]);
+ const u=()=>$('#v').textContent=g.toFixed(1).replace('.',',')+' g';
+ hold($('#a'),()=>{g+=.3;u()});$('#m').onclick=()=>{g=Math.max(0,g-.1);u()};
+}
+function hood(){
+ if(locked(6))return;if(S.m>6)return say('Lemari asam','Metoksida dibagi dua: 160 mL (80%) untuk tahap I dan 40 mL (20%) untuk tahap II.');
+ let v=0;
+ show('Ukur metanol','<p>Butuh <b>200 mL metanol</b> (20% volume minyak), jauh dari api, di dalam lemari asam.</p><h2 id="v">0 mL</h2><div class="row"><button id="a">Tahan: tuang</button><button id="m">Kurangi 5 mL</button></div><p id="fb"></p>',[['Larutkan KOH',()=>{
+  if(v!=200)return oops('Volume harus tepat 200 mL.');
+  let n=0;show('Aduk metoksida','<p>Masukkan KOH ke metanol <b>sedikit demi sedikit</b>, lalu aduk sampai larut. Larutan akan menghangat.</p><div class="bar"><i id="pb"></i></div>',[['Aduk',()=>{n+=10;$('#pb').style.width=n+'%';if(n>=100)split()},1]])},1],['Batal',close]]);
+ const u=()=>$('#v').textContent=v+' mL';hold($('#a'),()=>{v+=5;u()});$('#m').onclick=()=>{v=Math.max(0,v-5);u()};
+}
+function split(){
+ show('Bagi larutan 80% : 20%','<p>Geser untuk menentukan volume bagian tahap I. Anggap volume larutan 200 mL.</p><input id="sl" type="range" min="0" max="200" step="10" value="100" aria-label="Volume tahap I"><h3 id="v"></h3><p id="fb"></p>',[['Tuang ke dua botol',()=>{
+  if($('#sl').value!=160)return oops('Hitung lagi: 80% × 200 mL = ?');
+  done(6,'Dua formulasi siap',`<table><tr><td></td><td><b>Tahap I (80%)</b></td><td><b>Tahap II (20%)</b></td></tr><tr><td>Metoksida</td><td>160 mL</td><td>40 mL</td></tr><tr><td>Setara</td><td>160 mL metanol + 7,2 g KOH</td><td>40 mL metanol + 1,8 g KOH</td></tr><tr><td>Tujuan</td><td>Mengubah sebagian besar trigliserida</td><td>Menuntaskan sisa mono-, di-, dan trigliserida</td></tr></table><p>Mengapa dibagi? Setelah gliserol tahap I dibuang, kesetimbangan reaksi dapat bergeser lagi ke arah biodiesel sehingga konversinya lebih tinggi.</p>`)},1],['Batal',close]]);
+ const u=()=>$('#v').textContent='Tahap I: '+$('#sl').value+' mL | Tahap II: '+(200-$('#sl').value)+' mL';$('#sl').oninput=u;u();
+}
+function rx(){
+ if(locked(7))return;if(S.m!=7&&S.m!=9)return say('Reaktor','Transesterifikasi: minyak + metanol, dibantu katalis KOH, menjadi biodiesel (metil ester) + gliserol.');
+ const two=S.m==9,m=S.m;
+ show('Reaktor tahap '+(two?'II':'I'),'<p>Botol mana yang dituang?</p><p id="fb"></p>',[['Botol 40 mL (20%)',()=>two?go():oops('Itu jatah tahap II.')],['Botol 160 mL (80%)',()=>two?oops('Botol itu sudah dipakai di tahap I.'):go()],['Batal',close]]);
+ function go(){heatGame('Reaksi tahap '+(two?'II':'I'),'Reaktor tertutup. Jaga 55–62 °C sambil diaduk. Metanol mendidih pada ±65 °C. Di dunia nyata reaksi berlangsung sekitar '+(two?'30':'60')+' menit.',55,62,80,()=>done(m,'Reaksi selesai',two?'Sisa gliserida bereaksi dengan metoksida tambahan. Diamkan kembali untuk memisahkan gliserol.':'Sebagian besar minyak sudah menjadi biodiesel. Sekarang diamkan agar gliserol turun.'),true)}
+}
+function sep(){
+ if(locked(8))return;if(S.m!=8&&S.m!=10)return say('Corong pisah','Gliserol lebih berat daripada biodiesel sehingga mengendap di bawah.');
+ const m=S.m,G=m==8?30:12;let t=0,left=G,over=0,valve=0;
+ show('Pemisahan','<p>Tunggu sampai dua lapisan jelas (aslinya beberapa jam). Lalu buka keran dan <b>tutup tepat saat lapisan cokelat habis</b>.</p><canvas id="mini" width="60" height="80" style="height:320px"></canvas><div class="row"><button id="k" disabled>Buka keran</button></div><p id="fb">Mengendap...</p>',[['Selesai',()=>{
+  if(t<30)return oops('Lapisan belum terpisah.');if(left>2)return oops('Masih ada gliserol di bawah.');
+  done(m,'Terpisah',(over>6?'Sebagian biodiesel ikut terbuang, hasilmu berkurang. Lain kali tutup lebih cepat. ':'Pemisahan rapi. ')+'Gliserol disimpan di wadah limbah berlabel karena masih mengandung metanol dan KOH.')},1],['Batal',close]]);
+ $('#k').onclick=e=>{valve^=1;e.target.textContent=valve?'Tutup keran':'Buka keran'};
+ every(120,()=>{if(t<30){t++;if(t==30){$('#k').disabled=false;msg('Lapisan sudah terpisah.')}}if(valve){if(left>0)left--;else over++}
+  const g=$('#mini').getContext('2d');g.clearRect(0,0,60,80);R(g,'#ddd',9,4,42,64);const h=Math.round(left),b=Math.max(0,50-over);
+  if(t<30){R(g,'#b98a2e',11,66-50-G/2,38,50+G/2);for(let i=0;i<30-t;i++)R(g,'#5a3515',12+(i*17)%34,20+(i*11+t*2)%44,3,3)}else{R(g,'#f2bd2f',11,66-h-b,38,b);R(g,'#6b3a17',11,66-h,38,h)}
+  R(g,'#888',27,68,6,6);if(valve)R(g,left>0?'#6b3a17':'#f2bd2f',29,74,2,6)});
+}
+function wsh(){
+ if(locked(11))return;if(S.m>11)return say('Pencucian','Air hangat melarutkan sisa KOH, sabun, metanol, dan gliserol.');
+ let ph=10.5,state=0,n=0;
+ show('Cuci biodiesel','<p>Ulangi: semprot air hangat <b>dengan lembut</b>, tunggu mengendap, buang air. Berhenti saat air buangan netral (pH ±7).</p><h2 id="v"></h2><div id="sw" class="bar"></div><div class="row"><button id="a">Semprot lembut</button><button id="b">Kocok kuat</button><button id="c">Diamkan</button><button id="d">Buang air</button></div><p id="fb"></p>',[['Selesai mencuci',()=>ph<=7.2?done(11,'Netral',`Setelah ${n} kali pencucian air buangan sudah netral. Air cucian pertama diperlakukan sebagai limbah.`):oops('Air masih basa.'),1],['Batal',close]]);
+ const u=()=>{$('#v').textContent='pH air cucian: '+ph.toFixed(1);$('#sw').style.background=ph>9?'#b34fa8':ph>8?'#7a63c4':ph>7.2?'#4a7fc4':'#5aa65a'};u();
+ $('#a').onclick=()=>{state=1;msg('Air ditambahkan.')};$('#b').onclick=()=>oops('Pengocokan kuat membentuk emulsi sabun yang sulit dipisahkan.');
+ $('#c').onclick=()=>{if(state!=1)return oops('Tambahkan air dulu.');state=2;msg('Air turun ke bawah.')};
+ $('#d').onclick=()=>{if(state!=2)return oops('Diamkan dulu sampai terpisah.');state=0;n++;ph=Math.max(7,ph-1.2);u();msg('Air dibuang.')};
+}
+function dry(){
+ if(locked(12))return;if(S.m>12)return say('Pengering','Biodiesel kering tampak jernih, tidak keruh.');
+ heatGame('Keringkan biodiesel','Uapkan sisa air. Setelah itu biodiesel disaring.',105,115,150,()=>done(12,'Biodiesel jadi!','Cairan kuning jernih sudah disaring. Simpan tertutup, lalu uji mutunya di laboratorium.'));
+}
+function rec(k,val,ok,expl){S.tes[k]=[val,ok];say(ok?'Hasil: memenuhi':'Hasil: tidak memenuhi',`<p><b>${val}</b></p><p>${expl}</p>`)}
+function t_rho(){
+ if(locked(13))return;
+ show('Massa jenis (40 °C)','<p>Piknometer 25 mL kosong: <b>20,00 g</b>. Isi sampai garis, lalu timbang.</p><h2 id="v">Isi: 0 mL</h2><div class="row"><button id="a">Tahan: isi</button><button id="m">Kurangi 1 mL</button></div><p>Rumus: (massa isi − massa kosong) ÷ volume</p><div id="q"></div><p id="fb"></p>',[['Timbang',()=>{
+  if(v!=25)return oops('Isi tepat 25 mL.');$('#q').innerHTML='<p>Massa terisi: <b>41,75 g</b>. Berapa massa jenisnya (g/mL)?</p><input type="text" id="in" inputmode="decimal" aria-label="Massa jenis"> <button id="ok">Catat</button>';
+  $('#ok').onclick=()=>Math.abs(parseFloat($('#in').value.replace(',','.'))-.87)<.005?rec('t_rho','870 kg/m³',true,'Acuan: 850–890 kg/m³ pada 40 °C.'):oops('Hitung: 21,75 ÷ 25.')},1],['Batal',close]]);
+ let v=0;const u=()=>$('#v').textContent='Isi: '+v+' mL';hold($('#a'),()=>{v++;u()});$('#m').onclick=()=>{v=Math.max(0,v-1);u()};
+}
+function t_vis(){
+ if(locked(13))return;let y=0,run=0,t0=0,sw=0;
+ show('Viskositas (40 °C)','<p>Viskometer: mulai stopwatch saat cairan melewati garis <b>A</b> (atas), hentikan di garis <b>B</b> (bawah). Konstanta alat (versi permainan): 0,5 cSt per detik.</p><canvas id="mini" width="60" height="80" style="height:260px"></canvas><h3 id="v">0,0 detik</h3><div class="row"><button id="a">Alirkan</button><button id="b" class="go">Mulai / Henti stopwatch</button></div><p id="fb"></p>',[['Batal',close]]);
+ const draw=()=>{const g=$('#mini').getContext('2d');g.clearRect(0,0,60,80);R(g,'#ddd',24,0,12,80);R(g,'#f2bd2f',26,y,8,80-y);R(g,'#e4604e',16,20,28,1);R(g,'#e4604e',16,60,28,1)};draw();
+ $('#a').onclick=()=>{y=0;run=1;sw=0;t0=0;msg('')};
+ $('#b').onclick=()=>{if(!t0){t0=performance.now();sw=1}else if(sw){sw=0;const s=(performance.now()-t0)/1000;if(Math.abs(s-9)>1.2){t0=0;return oops('Waktumu '+s.toFixed(1)+' s meleset. Alirkan ulang.')}rec('t_vis',(s*.5).toFixed(1)+' cSt',true,'Acuan: 2,3–6,0 cSt. Minyak jelantah jauh lebih kental (puluhan cSt) sehingga sulit disemprotkan injektor.')}};
+ every(50,()=>{if(run&&y<80)y+=40/180;draw();if(sw)$('#v').textContent=((performance.now()-t0)/1000).toFixed(1)+' detik'});
+}
+function t_asam(){
+ if(locked(13))return;let v=0;
+ show('Bilangan asam','<p>5 g sampel + pelarut + indikator fenolftalein. Titrasi dengan KOH 0,1 N. <b>Berhenti tepat saat merah muda pertama</b> bertahan.</p><div id="fl" class="bar" style="height:60px;background:#e9d58a"></div><h3 id="v">0,00 mL</h3><div class="row"><button id="a">Teteskan 0,05 mL</button></div><p id="fb"></p>',[['Catat hasil',()=>{
+  if(v<.349){return oops('Warna belum berubah.')}if(v>.451){v=0;u();return oops('Kelewat titik akhir. Ulangi dari awal.')}
+  const a=56.1*v*.1/5;rec('t_asam',a.toFixed(2)+' mg KOH/g',a<=.5,'Rumus: 56,1 × V × N ÷ massa sampel. Acuan maksimum 0,5 mg KOH/g. Asam berlebih bisa mengorosi mesin.')},1],['Batal',close]]);
+ const u=()=>{$('#v').textContent=v.toFixed(2)+' mL';$('#fl').style.background=v<.349?'#e9d58a':v<.451?'#f5a9c0':'#d6246e'};$('#a').onclick=()=>{v+=.05;u()};
+}
+function t_327(){
+ if(locked(13))return;let n=0;
+ show('Uji 3/27 (konversi)','<p>Campur <b>3 mL biodiesel</b> dengan <b>27 mL metanol</b>, kocok, lalu amati. Metil ester larut dalam metanol, sedangkan minyak yang belum bereaksi tidak.</p><div class="bar" style="height:70px;background:#e8dfae" id="fl"></div><p id="fb">Kocok 8 kali.</p>',[['Kocok',()=>{n++;$('#fl').style.background=n%2?'#cfc58c':'#e8dfae';msg(n<8?'Kocokan '+n+'/8':'Sudah rata. Amati.')},1],['Amati',()=>{if(n<8)return oops('Kocok dulu.');show('Pengamatan','<p>Larutan jernih, tidak ada tetesan minyak di dasar. Artinya?</p><p id="fb"></p>',[['Konversi baik',()=>rec('t_327','Jernih, tanpa endapan',true,'Ini uji cepat. Kepastian kadar ester diperoleh dengan alat seperti kromatografi gas.')],['Masih banyak minyak',()=>oops('Minyak yang belum bereaksi akan tampak mengendap.')]])}],['Batal',close]]);
+}
+function t_fp(){
+ if(locked(13))return;let T=90;
+ show('Titik nyala','<p>Alat cawan tertutup di lemari asam. Naikkan suhu bertahap dan coba pemantik uji. Catat suhu saat uap <b>pertama kali</b> menyambar.</p><h2 id="v">90 °C</h2><div class="row"><button id="a">Naikkan 10 °C</button><button id="b">Uji pemantik</button></div><p id="fb"></p>',[['Batal',close]]);
+ $('#a').onclick=()=>{T+=10;$('#v').textContent=T+' °C';msg('');if(T>170){T=90;$('#v').textContent='90 °C';oops('Kamu lupa menguji dan suhu terlalu tinggi. Dinginkan, ulangi.')}};
+ $('#b').onclick=()=>T<160?msg('Belum menyambar.'):rec('t_fp','±'+T+' °C',true,'Acuan SNI 7182:2015 minimum 100 °C. Nilai rendah menandakan sisa metanol. Solar menyala pada suhu jauh lebih rendah, jadi biodiesel lebih aman disimpan.');
+}
+function board(){
+ const N={t_rho:'Massa jenis',t_vis:'Viskositas',t_asam:'Bilangan asam',t_327:'Uji 3/27',t_fp:'Titik nyala'};
+ const h='<table>'+TES.map(k=>`<tr><td>${N[k]}</td><td>${S.tes[k]?S.tes[k][0]:'belum diuji'}</td><td>${S.tes[k]?(S.tes[k][1]?'✔':'✘'):''}</td></tr>`).join('')+'</table><p class="dim">Nilai sampel adalah simulasi. Acuan belajar: SNI 7182:2015. Biodiesel untuk B50 memakai spesifikasi pemerintah yang lebih ketat, dan SNI juga menguji parameter lain (kadar ester, air, angka setana, dan sebagainya).</p>';
+ if(TES.every(k=>S.tes[k]))done(13,'Papan hasil uji',h);else say('Papan hasil uji',h);
+}
+function pump(){
+ if(locked(14))return;
+ if(S.m==14&&S.p.b50&&S.app.length==3)return say('Kampung terang!','Genset, traktor, dan perahu berjalan.',()=>{adv(14);hud()});
+ if(S.jel.length<3&&S.m==14)return say('Stasiun pencampuran','Kumpulkan dulu jelantah warga ('+S.jel.length+'/3) untuk produksi berikutnya.');
+ show('Campur B50','<p>Buat 10 liter B50. Berapa liter biodiesel yang dicampur dengan solar?</p><input id="sl" type="range" min="0" max="10" value="0" aria-label="Liter biodiesel"><h3 id="v"></h3><p id="fb"></p>',[['Campur',()=>{if($('#sl').value!=5)return oops('Angka pada B menunjukkan persen biodiesel.');S.p.b50=1;say('B50 siap','Sekarang isi genset, traktor, dan perahu, lalu kembali ke stasiun ini.')},1],['Tutup',close]]);
+ const u=()=>$('#v').textContent=$('#sl').value+' L biodiesel + '+(10-$('#sl').value)+' L solar';$('#sl').oninput=u;u();
+}
+function vehicle(o){
+ if(locked(14))return;const k=o.id,T={genset:['Genset menyala dan lampu balai desa hidup.','listrik desa'],traktor:['Traktor membajak sawah.','pertanian'],perahu:['Perahu siap melaut.','perikanan dan transportasi air']}[k];
+ if(S.app.includes(k))return say(o.n,T[0]);if(!S.p.b50)return say(o.n,'Tangki kosong. Siapkan campuran di Stasiun pencampuran.');
+ show(o.n,'<p>Mesin ini jenis diesel. Apa yang kamu lakukan?</p><p id="fb"></p>',[['Periksa selang & saringan, isi B50, nyalakan',()=>{S.app.push(k);say('Berhasil',T[0]+' Pemanfaatan untuk '+T[1]+'. Biodiesel dapat melarutkan endapan lama, jadi saringan bahan bakar perlu rutin diperiksa.'+(S.app.length==3?' <b>Kembali ke stasiun pencampuran.</b>':''))},1],['Isi sambil mesin menyala',()=>oops('Selalu matikan mesin saat mengisi bahan bakar.')],['Tuang ke mesin bensin saja',()=>oops('Biodiesel hanya untuk mesin diesel.')]]);
+}
+function soap(){say('Rumah sabun','Gliserol hasil samping dapat diolah menjadi sabun dan produk lain <b>setelah dimurnikan</b> dari metanol, KOH, dan kotoran. Jangan pakai gliserol mentah pada kulit. Biodiesel juga dapat dipakai untuk bus, truk, kapal, alat berat, dan pembangkit listrik diesel.')}
+function panel(){say('Alur proses','1. Saring dan keringkan minyak<br>2. Buat metoksida (metanol + KOH), bagi 80% dan 20%<br>3. Tahap I: 80% pada ±60 °C<br>4. Pisahkan gliserol<br>5. Tahap II: 20%<br>6. Pisahkan lagi<br>7. Cuci<br>8. Keringkan dan saring<br>9. Uji mutu')}
+
+/* ---------- dunia ---------- */
+const cv=$('#view'),g=cv.getContext('2d');let held={},cool=0,tick=0,face=[0,-1],walk=0;
+for(const r in ROOMS)for(const o of ROOMS[r].o)if(o.t=='door'){o.here=r}
+const solid=(x,y)=>x<0||y<0||x>19||y>11||ROOMS[S.room].o.some(o=>!gone(o)&&!['card','jel','haz'].includes(o.t)&&x>=o.x&&x<o.x+o.w&&y>=o.y&&y<o.y+o.h);
+function near(){const L=ROOMS[S.room].o.filter(o=>!gone(o));const d=(o,x,y)=>x>=o.x&&x<o.x+o.w&&y>=o.y&&y<o.y+o.h;
+ for(const[dx,dy]of[[0,0],face,[0,-1],[0,1],[-1,0],[1,0]]){const o=L.find(o=>d(o,S.x+dx,S.y+dy));if(o)return o}}
+function target(){const t=MIS[Math.min(S.m,16)][1]();if(!t)return[];const[r,k]=t;
+ if(r!=S.room)return ROOMS[S.room].o.filter(o=>o.t=='door'&&o.id==(S.room=='hub'?r:'hub'));
+ return ROOMS[r].o.filter(o=>!gone(o)&&o.t==k&&(k!='shelf'||ITEMS[o.id]&&!S.inv.includes(o.id)))}
+function drawObj(o){
+ const x=o.x*16,y=o.y*16,w=o.w*16,h=o.h*16,box=(c,t=c)=>{R(g,'#0005',x+2,y+h-1,w,3);R(g,'#14100c',x,y,w,h);R(g,c,x+1,y+1,w-2,h-2);R(g,t,x+1,y+1,w-2,4)},b=Math.floor(tick/20)%2;
+ switch(o.t){
+ case'door':box('#a8693a','#d8503f');R(g,'#3b2413',x+8,y+10,w-16,h-11);R(g,'#f4b83b',x+w-12,y+20,2,2);break;
+ case'tree':R(g,'#6b4423',x+13,y+18,6,14);R(g,'#2f6b35',x+3,y+4,26,16);R(g,'#3f8a43',x+8,y-1+b,16,12);break;
+ case'pond':R(g,'#3b82b8',x,y,w,h);for(let i=0;i<w;i+=14)R(g,'#9fd3ee',x+i+b*3,y+5+(i%3)*5,6,1);break;
+ case'card':R(g,'#fff',x+4,y+3+b,8,10);R(g,'#3f78d8',x+6,y+6+b,4,1);R(g,'#3f78d8',x+6,y+9+b,4,1);break;
+ case'jel':R(g,'#c88a1c',x+3,y+4,10,11);R(g,'#7a520e',x+5,y+1,5,3);break;
+ case'haz':R(g,{tumpah:'#8fd0e8',blok:'#b88a55',label:'#ddd',api:'#e4604e'}[o.id],x+3,y+(o.id=='tumpah'?9:3),10,o.id=='tumpah'?5:11);if(o.id=='api')R(g,'#ffd23f',x+6,y+1+b*2,4,6);if(b){R(g,'#f4b83b',x+12,y,3,3)}break;
+ case'shelf':box('#7a5636','#9a7450');{const c={minyak:'#c88a1c',metanol:'#dfefff',koh:'#fff',timbangan:'#556',gelas:'#9fe0ee',reaktor:'#d8503f',termo:'#e4604e',corong:'#f2bd2f',saring:'#eee',bensin:'#d83a2a',botol:'#5fbf8a',asam:'#333'}[o.id];if(!S.inv.includes(o.id)){R(g,c,x+4,y+4,8,8);R(g,'#222',x+6,y+2,4,2)}}break;
+ case'guru':person(g,x,y-6,{kulit:1,gaya:3,rambut:3,baju:3,celana:0,sepatu:0,aks:1},false,0);break;
+ case'locker':box('#4a78a8');R(g,'#14100c',x+15,y+2,2,h-4);R(g,'#fff',x+5,y+10,6,8);break;
+ case'apar':box('#d83a2a','#222');break;
+ case'wash':box('#2f9e6b','#fff');break;
+ case'rx':box('#aab4bd','#d5dde3');R(g,'#333',x+22,y-6,4,10);R(g,'#f2bd2f',x+14,y+18,20,14);R(g,'#fff',x+18+b*8,y+22,6,2);R(g,b?'#ff7a2f':'#ffd23f',x+8,y+h-7,w-16,4);break;
+ case'sep':box('#cfd8dc');R(g,'#f2bd2f',x+6,y+10,20,22);R(g,'#6b3a17',x+10,y+32,12,8);break;
+ case'pre':box('#8f9aa3');R(g,'#c88a1c',x+6,y+14,20,28);break;
+ case'wsh':box('#8f9aa3');R(g,'#7fc4e8',x+6,y+14,20,28);R(g,'#fff',x+10+b*6,y+10,2,3);break;
+ case'dry':box('#b06a4a');R(g,'#f4d03f',x+8,y+16,16,20);R(g,'#fff8',x+10+b*4,y-5,4,5);break;
+ case'genset':box('#e8b02c','#555');R(g,'#222',x+5,y+12,12,10);if(S.app.includes('genset')){R(g,'#fff59a',x+22,y+8+b,6,6)}break;
+ case'traktor':R(g,'#3f9e5a',x+6,y+8,34,14);R(g,'#2b6b3e',x+24,y,14,10);R(g,'#222',x+2,y+18,14,14);R(g,'#222',x+34,y+22,10,10);if(S.app.includes('traktor'))R(g,'#ccc8',x+8,y-b*4,5,5);break;
+ case'boat':R(g,'#8b5a2b',x,y+14,w,12);R(g,'#6b4423',x+6,y+26,w-12,4);R(g,'#eee',x+18,y,3,14);R(g,'#d8503f',x+21,y+1,14,8);break;
+ case'pump':box('#d8503f','#fff');R(g,'#222',x+8,y+10,16,8);break;
+ case'soap':box('#e6c9a0','#8a52b8');R(g,'#fff',x+8,y+12+b,6,6);R(g,'#fff',x+19,y+18-b,4,4);break;
+ case'hood':box('#e8edf0','#778');R(g,'#7fc4e8',x+5,y+9,w-10,15);R(g,'#555',x+20,y+14,8,9);break;
+ default:box('#8a6a48','#b89570');
+  if(o.t=='panel'||o.t=='board'){R(g,'#eee',x+3,y+3,w-6,10);R(g,'#333',x+6,y+6,w-14,1);R(g,'#333',x+6,y+9,w-18,1)}
+  else{const c={scale:'#556',t_rho:'#9fe0ee',t_vis:'#f2bd2f',t_asam:'#f5a9c0',t_327:'#e8dfae',t_fp:'#ff7a2f'}[o.t];R(g,c,x+10,y-4,12,12);R(g,'#222',x+13,y-6,6,2);if(S.tes[o.t])R(g,'#6fbf5a',x+25,y+2,5,5)}}
+}
+let last=null;
+function frame(){
+ requestAnimationFrame(frame);tick++;if($('#game').hidden)return;
+ if(cool>0)cool--;else walk=0;
+ const d=held.u?[0,-1]:held.d?[0,1]:held.l?[-1,0]:held.r?[1,0]:null;
+ if(d&&!open&&cool<=0){face=d;const nx=S.x+d[0],ny=S.y+d[1];if(!solid(nx,ny)){S.x=nx;S.y=ny;walk=walk==1?2:1}cool=9}
+ const rm=ROOMS[S.room];
+ for(let y=0;y<12;y++)for(let x=0;x<20;x++){R(g,rm.f[(x+y)%2],x*16,y*16,16,16);if(S.room=='hub'||S.room=='desa'){if((x*7+y*3)%5==0){R(g,'#4c8a3c',x*16+4,y*16+9,1,3);R(g,'#4c8a3c',x*16+7,y*16+10,1,2)}}else R(g,'#0002',x*16,y*16+15,16,1)}
+ if(S.room=='hub'){R(g,'#cdb486',144,32,32,112);R(g,'#cdb486',32,64,288,32);R(g,'#cdb486',32,32,32,40);R(g,'#cdb486',256,32,32,40)}
+ if(S.room!='hub'&&S.room!='desa'){R(g,'#3a4650',0,0,320,14);R(g,'#14100c',0,14,320,2);for(let x=8;x<320;x+=48){R(g,'#9fd3ee',x,3,18,8);R(g,'#fff8',x+2,4,3,6)}for(let x=0;x<320;x+=16){R(g,'#f4b83b',x,188,8,4)}}
+ if(S.room=='pabrik'){R(g,'#c9ced3',48,56,240,4);for(let x=52;x<284;x+=24)R(g,'#f2bd2f',x+(tick>>2)%20,57,4,2)}
+ const L=rm.o.filter(o=>!gone(o));L.filter(o=>o.y+o.h<=S.y).forEach(drawObj);
+ person(g,S.x*16,S.y*16-6,S.c,S.apd,walk);L.filter(o=>o.y+o.h>S.y).forEach(drawObj);
+ g.font='8px monospace';g.textAlign='center';
+ if(S.room=='hub'||S.room=='desa')for(const o of L)if(o.t=='door'){const w=g.measureText(o.n).width,cx=Math.max(w/2+3,Math.min(317-w/2,o.x*16+16));R(g,'#000a',cx-w/2-2,o.y*16+o.h*16+1,w+4,10);g.fillStyle='#fff';g.fillText(o.n,cx,o.y*16+o.h*16+9)}
+ const z=near();if(z&&z.t!='door'){const w=g.measureText(z.n).width,cx=Math.max(w/2+3,Math.min(317-w/2,z.x*16+z.w*8)),ly=Math.min(181,(z.y+z.h)*16+1);R(g,'#000c',cx-w/2-2,ly,w+4,10);g.fillStyle='#ffe9a8';g.fillText(z.n,cx,ly+8)}
+ for(const o of target()){const x=o.x*16+o.w*8,y=Math.max(1,o.y*16-12)+(Math.floor(tick/15)%2)*2;R(g,'#14100c',x-4,y-1,8,13);R(g,'#f4b83b',x-2,y,4,7);R(g,'#f4b83b',x-2,y+8,4,3)}
+ const n=near();if(n!==last){last=n;$('#hint').textContent=n?'Di dekatmu: '+n.n+'. Tekan Periksa.':'Jelajahi dan dekati benda untuk memeriksanya.'}
+}
+function hud(){$('#place').textContent=ROOMS[S.room].n+' · '+S.nama;$('#mis').textContent=MIS[Math.min(S.m,16)][0]+(S.m==3?' ('+S.inv.length+'/9)':'');last=null}
+function act(){if(open||$('#game').hidden)return;const n=near();if(n)interact(n)}
+const KEY={arrowup:'u',w:'u',arrowdown:'d',s:'d',arrowleft:'l',a:'l',arrowright:'r',d:'r'};
+addEventListener('keydown',e=>{if(open||$('#game').hidden)return;const k=e.key.toLowerCase();if(KEY[k]){e.preventDefault();if(!e.repeat){held[KEY[k]]=1;cool=0}}else if(k=='e'||k==' '||k=='enter'){e.preventDefault();if(!e.repeat)act()}});
+addEventListener('keyup',e=>{delete held[KEY[e.key.toLowerCase()]]});addEventListener('blur',()=>held={});
+document.querySelectorAll('[data-k]').forEach(b=>{b.onpointerdown=e=>{e.preventDefault();held[b.dataset.k]=1;cool=0};b.onpointerup=b.onpointerleave=b.onpointercancel=()=>delete held[b.dataset.k]});
+$('#act').onclick=e=>{e.target.blur();act()};
+$('#bJ').onclick=()=>show('Buku Catatan','<h3>Kartu ilmu '+S.kartu.length+'/6</h3>'+(S.kartu.map(k=>'<p>• '+KARTU[k]+'</p>').join('')||'<p class="dim">Belum ada. Cari kertas putih berkedip.</p>')+'<h3>Kemajuan</h3>'+MIS.slice(0,16).map((m,i)=>`<div class="${i<S.m?'':'dim'}">${i<S.m?'✔':i==S.m?'▶':'·'} ${m[0]}</div>`).join(''));
+$('#bI').onclick=()=>show('Tas',S.inv.map(i=>`<p><b>${ITEMS[i][0]}</b><br>${ITEMS[i][1]}</p>`).join('')||'<p class="dim">Tas masih kosong. Ambil alat dan bahan di gudang.</p>');
+$('#bR').onclick=()=>show('Ulang dari awal?','<p>Seluruh kemajuan akan dihapus.</p>',[['Ya, ulang',()=>{close();S=fresh();save();$('#game').hidden=true;$('#creator').hidden=false;$('#cont').hidden=true;$('#nama').value=S.nama;creator()}],['Batal',close,1]]);
+function begin(){$('#creator').hidden=true;$('#game').hidden=false;hud();scrollTo(0,0)}
+$('#start').onclick=()=>{const c=S.c;S=fresh();S.c=c;S.nama=$('#nama').value.replace(/[<>&]/g,'').trim()||'Raka';save();begin()};
+const old=load();if(old&&old.m>0){$('#cont').hidden=false;$('#cont').onclick=()=>{S=old;begin()}}
+creator();frame();
+</script>
+
+</body></html>
